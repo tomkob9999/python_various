@@ -8,7 +8,7 @@ warnings.filterwarnings("ignore", message="logm result may be inaccurate")
 
 
 # ======================================================================
-# Output helpers
+# Output & Companion Matrix Helpers
 # ======================================================================
 def banner(title):
     print()
@@ -36,11 +36,8 @@ def show(t, cols, names):
         print(row)
 
 
-# ======================================================================
-# Companion matrix and flow tools
-# ======================================================================
 def companion(c):
-    """Companion matrix for coefficients c = [c0, ..., c_{n-1}].
+    """Companion matrix for ascending coefficients c = [c0, c1, ..., c_{n-1}].
     ODE:        y^(n) + c_{n-1} y^(n-1) + ... + c0 y = 0   gives  x' = A x
     Recurrence: y_{k+n} + c_{n-1} y_{k+n-1} + ... + c0 y_k = 0   gives  x_{k+1} = C x_k
     Both use the same matrix: ones on the superdiagonal and -c in the last row."""
@@ -54,10 +51,14 @@ def companion(c):
 
 
 def companion_from_roots(roots):
-    """Constructs the companion matrix directly from its characteristic roots."""
-    a = np.poly(roots).real            # [1, a_{n-1}, ..., a_0], monic
-    c = a[1:][::-1]                    # [a_0, a_1, ..., a_{n-1}]
-    return companion(c)
+    """
+    Actively constructs the n x n Companion Matrix C whose characteristic
+    polynomial has the exact given roots:
+      Q(r) = (r - r_1)(r - r_2)...(r - r_n) = r^n + a_{n-1}r^{n-1} + ... + a_0
+    """
+    poly_coeffs = np.poly(roots).real   # [1, a_{n-1}, ..., a_1, a_0]
+    a_asc = poly_coeffs[1:][::-1]       # [a_0, a_1, ..., a_{n-1}]
+    return companion(a_asc)
 
 
 def ode_flow(A, X0, t):
@@ -101,9 +102,58 @@ summary = {}
 
 
 # ======================================================================
-# 0. Closed forms (reference only; the computations use the matrices)
+# SECTION 7 OF THE ARTICLE: Building Companion Matrices Directly From Roots
+# (1st-Degree Poly, Mixed Degree-5 Poly, Mixed Poly-Exponential, and 6th-Order Mix)
 # ======================================================================
-banner("0. Closed forms used as reference curves")
+banner("SECTION 7: Building High-Order Companion Matrices Directly From Roots")
+
+# 7.1 Simple 1st-Degree Polynomial: y_k = 3*k + 2 (m=1 -> two roots at 1: [1, 1])
+sub("Section 7.1: 2x2 Companion Matrix for 1st-Degree Polynomial y_k = 3k + 2 (Roots: [1, 1])")
+C_lin = companion_from_roots([1, 1])
+y_lin = lambda k: 3 * k + 2
+X_lin = np.array([y_lin(0), y_lin(1)], dtype=float)
+for _ in range(5):
+    X_lin = C_lin @ X_lin
+print(C_lin.astype(int))
+print(f"After 5 matrix steps, y_5 = {int(X_lin[0])} | Closed form 3(5) + 2 = {y_lin(5)}")
+
+# 7.2 Higher-Degree Mixed Polynomial: y_k = k^5 - 3*k^2 + 7 (m=5 -> six roots at 1)
+sub("Section 7.2: 6x6 Companion Matrix for Mixed Degree-5 Polynomial y_k = k^5 - 3k^2 + 7")
+C_poly6 = companion_from_roots([1, 1, 1, 1, 1, 1])
+y_poly5 = lambda k: k**5 - 3*(k**2) + 7
+X_poly = np.array([y_poly5(k) for k in range(6)], dtype=float)
+for _ in range(4):
+    X_poly = C_poly6 @ X_poly
+print(C_poly6.astype(int))
+print(f"After 4 matrix steps, y_4 = {int(round(X_poly[0]))} | Closed form 4^5 - 3(4^2) + 7 = {y_poly5(4)}")
+
+# 7.3 Mixed Poly-Exponential: y_k = k * 2^k + 5 (Roots: [2, 2, 1])
+sub("Section 7.3: 3x3 Companion Matrix for y_k = k*2^k + 5 (Roots: [2, 2, 1])")
+C_int = companion_from_roots([2, 2, 1])
+y_mix_int = lambda k: k * (2 ** k) + 5
+X_int = np.array([y_mix_int(0), y_mix_int(1), y_mix_int(2)], dtype=float)
+for _ in range(5):
+    X_int = C_int @ X_int
+print(C_int.astype(int))
+print(f"After 5 matrix steps, y_5 = {int(X_int[0])} | Closed form 5*2^5 + 5 = {y_mix_int(5)}")
+
+# 7.4 6th-Order Mixed Degree-3 Polynomial + Damped Sinusoid: y(t) = 2t^3 - t + 4 + 5*e^(-t)*sin(3t)
+sub("Section 7.4: 6x6 Companion Matrices for y(t) = 2t^3 - t + 4 + 5e^(-t)sin(3t) (T = 1.0)")
+T = 1.0
+C_mix6 = companion_from_roots([1, 1, 1, 1,
+                               np.exp((-1 + 3j) * T),
+                               np.exp((-1 - 3j) * T)])
+A_ode6 = companion_from_roots([0, 0, 0, 0, -1 + 3j, -1 - 3j])
+print("6x6 Difference Companion Matrix C_mix (T = 1.0):")
+print(np.round(C_mix6, 6) + 0.0)
+print("\n6x6 ODE Companion Matrix A_mix (ODE: y^(6) + 2y^(5) + 10y^(4) = 0):")
+print(np.round(A_ode6, 6) + 0.0)
+
+
+# ======================================================================
+# 0. Reference Catalog of Closed Forms Across the Equivalent Class
+# ======================================================================
+banner("0. Reference Catalog of Closed Forms Across the Linear ODE Equivalent Class")
 closed_forms = [
     ("1st-Degree Polynomial",
      "y_{k+2} - 2y_{k+1} + y_k = 0,  y = (2, 5),  ODE: y'' = 0",
@@ -143,12 +193,12 @@ for name, eq, closed in closed_forms:
 
 
 # ======================================================================
-# 1. Companion matrices and their characteristic polynomials
+# 1. Companion matrices, characteristic polynomials, and eigenvalues
 # ======================================================================
 banner("1. Companion matrices, characteristic polynomials, and eigenvalues")
 systems = [
     ("1st-Degree Poly  (E-1)^2 y_k = 0", "rec", [1.0, -2.0]),
-    ("Degree-5 Poly  (E-1)^6 y_k = 0", "rec", [-1.0, 6.0, -15.0, 20.0, -15.0, 6.0]),
+    ("Degree-5 Poly  (E-1)^6 y_k = 0", "rec", [1.0, -6.0, 15.0, -20.0, 15.0, -6.0]),
     ("Pure Exponential  y_{k+2} - 2.5y_{k+1} + y_k = 0", "rec", [1.0, -2.5]),
     ("Sinusoid  y'' + 4y = 0", "ode", [4.0, 0.0]),
     ("Damped  y'' + 0.4y' + 1.04y = 0", "ode", [1.04, 0.4]),
@@ -177,9 +227,9 @@ print("sustained oscillation, and repeated roots at r = 1 give polynomial growth
 
 
 # ======================================================================
-# 1B. Polynomials (1st-Degree and Mixed Degree-5) & Pure Exponentials
+# 1B. Detailed Flows for Polynomials (1st-Deg, Deg-5) & Pure Exponentials
 # ======================================================================
-banner("1B. Polynomials (1st-Degree to Degree-5) and Pure Exponentials")
+banner("1B. Detailed Flows: Polynomials (1st-Degree to Degree-5) and Pure Exponentials")
 
 # --- 1B-a. 1st-Degree Linear Polynomial: y(t) = 3t + 2 ---
 sub("1B-a. 1st-Degree Polynomial y_k = 3k + 2: (E - 1)^2 y_k = 0 and ODE y'' = 0")
@@ -188,8 +238,6 @@ A_poly1 = companion_from_roots([0.0, 0.0])  # ODE y'' = 0 has state (y, y') = (2
 cl_poly1 = lambda t: 3.0 * t + 2.0
 X0_poly1_rec = [cl_poly1(0), cl_poly1(1)]   # [y_0, y_1] = [2, 5]
 X0_poly1_ode = [2.0, 3.0]                   # [y(0), y'(0)] = [2, 3]
-show_matrix("Recurrence Companion C_poly1 (roots r = 1, 1) =", C_poly1)
-show_matrix("ODE Companion A_poly1 (roots s = 0, 0) =", A_poly1)
 
 k_p1 = np.arange(8)
 Xs_poly1 = companion_samples(C_poly1, X0_poly1_rec, len(k_p1))
@@ -207,12 +255,9 @@ sub("1B-b. Mixed Degree-5 Polynomial y_k = k^5 - 3k^2 + 7: (E - 1)^6 y_k = 0 and
 C_poly5 = companion_from_roots([1.0] * 6)
 A_poly5 = companion_from_roots([0.0] * 6)
 cl_poly5 = lambda t: t ** 5 - 3.0 * (t ** 2) + 7.0
-# Initial state for recurrence: [y_0, y_1, y_2, y_3, y_4, y_5]
 X0_poly5_rec = [cl_poly5(k) for k in range(6)]
-# Initial state for ODE y^(6) = 0 at t=0: [y(0), y'(0), y''(0), y'''(0), y^(4)(0), y^(5)(0)]
-# For t^5 - 3t^2 + 7: y(0)=7, y'(0)=0, y''(0)=-6, y'''(0)=0, y^(4)(0)=0, y^(5)(0)=5! = 120
+# For t^5 - 3t^2 + 7 at t=0: y(0)=7, y'(0)=0, y''(0)=-3*2! = -6, y'''(0)=0, y^(4)(0)=0, y^(5)(0)=5! = 120
 X0_poly5_ode = [7.0, 0.0, -6.0, 0.0, 0.0, 120.0]
-show_matrix("Recurrence Companion C_poly5 (6x6, roots r = [1,1,1,1,1,1]) =", C_poly5)
 
 k_p5 = np.arange(9)
 Xs_poly5 = companion_samples(C_poly5, X0_poly5_rec, len(k_p5))
@@ -431,7 +476,7 @@ print(f"Maximum error of x2 against cos(pi t): {summary['Reflection']:.3e}")
 
 
 # ======================================================================
-# 8. Summary
+# 8. Summary of Maximum Errors
 # ======================================================================
 banner("8. Summary of maximum errors")
 print(f"{'Example':<22}{'Max error':>16}")
@@ -552,7 +597,7 @@ ax.legend()
 ax = axes[2, 3]
 ax.axis("off")
 table_rows = [[name, f"{err:.2e}"] for name, err in summary.items()]
-tbl = ax.table(cellText=table_rows, colLabels=["System", "Max Error"],
+tbl = ax.table(cellText=table_rows, colLabels=["Trajectory", "Max Error"],
                loc="center", cellLoc="left")
 tbl.auto_set_font_size(False)
 tbl.set_fontsize(9)
